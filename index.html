@@ -59,7 +59,7 @@ let cw, ch;
 function resizeCanvas() { cw = canvas.width = window.innerWidth; ch = canvas.height = window.innerHeight; }
 window.addEventListener('resize', resizeCanvas); resizeCanvas();
 
-const mapImg = new Image(); mapImg.src = 'NAV3_HARITA_HAFIF.jpg'; mapImg.onload = () => fitMap();
+const mapImg = new Image(); mapImg.src = 'NAV3_HARITA_8K.jpg'; mapImg.onload = () => fitMap();
 let database = [], selectedItem = null, view = { x: 0.5, y: 0.5, zoom: 0.35 }, drag = { active: false, startX: 0, startY: 0 }, pinchDist = 0;
 
 fetch('ekipmanlar.json').then(r => r.json()).then(data => {
@@ -80,7 +80,7 @@ function pickLocation(item) { selectedItem = item; dropdownList.style.display = 
 function closeDrawer() { document.getElementById('infoDrawer').style.display = 'none'; selectedItem = null; }
 function focusSelected() { if (!selectedItem) return; view.x = selectedItem.x; view.y = selectedItem.y; view.zoom = Math.max(view.zoom, 1.35); }
 function fitMap() { if (!mapImg.width) return; view.x = 0.5; view.y = 0.5; view.zoom = Math.min(cw / mapImg.width, ch / mapImg.height) * 0.92; }
-function zoomBy(f) { view.zoom = Math.max(0.15, Math.min(5.0, view.zoom * f)); }
+function zoomBy(f) { view.zoom = Math.max(0.1, Math.min(12.0, view.zoom * f)); }
 
 canvas.addEventListener('mousedown', e => { drag.active = true; drag.startX = e.clientX; drag.startY = e.clientY; });
 window.addEventListener('mouseup', () => drag.active = false);
