@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>NAV3 Saha Haritasi & KKS Navigasyon</title>
+<script src="https://telegram.org"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body { background: #0b1120; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow: hidden; height: 100vh; width: 100vw; }
+  #mapCanvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  .header-panel { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); width: 94%; max-width: 520px; z-index: 30; background: rgba(15, 23, 42, 0.94); border: 1px solid #334155; border-radius: 14px; padding: 12px; box-shadow: 0 12px 30px rgba(0,0,0,0.6); }
+  .brand-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .brand-title { font-size: 13px; font-weight: 700; color: #38bdf8; }
+  .count-badge { font-size: 11px; background: #1e293b; color: #94a3b8; padding: 3px 8px; border-radius: 20px; border: 1px solid #334155; }
+  .search-box { position: relative; display: flex; gap: 6px; }
+  #kksInput { width: 100%; background: #1e293b; border: 1px solid #475569; color: #fff; padding: 11px 36px 11px 12px; border-radius: 10px; font-size: 15px; outline: none; }
+  #clearBtn { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #94a3b8; font-size: 18px; cursor: pointer; display: none; }
+  #dropdownList { max-height: 250px; overflow-y: auto; margin-top: 8px; display: none; background: #1e293b; border-radius: 10px; border: 1px solid #334155; }
+  .item-row { padding: 10px 12px; border-bottom: 1px solid #334155; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+  .item-row:hover { background: #0284c7; }
+  .item-code { font-weight: 700; font-size: 14px; color: #38bdf8; }
+  .item-sub { font-size: 12px; color: #cbd5e1; }
+  #infoDrawer { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); width: 94%; max-width: 520px; z-index: 30; background: rgba(15, 23, 42, 0.96); border: 1px solid #0284c7; border-radius: 14px; padding: 14px 16px; display: none; }
+  .drawer-header { display: flex; justify-content: space-between; align-items: flex-start; }
+  .drawer-kks { font-size: 17px; font-weight: 700; color: #38bdf8; }
+  .drawer-close { background: none; border: none; color: #94a3b8; font-size: 20px; cursor: pointer; }
+  .drawer-desc { font-size: 13px; color: #e2e8f0; margin-top: 4px; }
+  .drawer-meta { font-size: 12px; color: #94a3b8; margin-top: 4px; }
+  .action-row { display: flex; gap: 8px; margin-top: 10px; }
+  .btn-primary { flex: 1; background: #0284c7; color: #fff; border: none; padding: 9px; border-radius: 8px; font-weight: 600; font-size: 13px; cursor: pointer; }
+  .btn-secondary { background: #1e293b; color: #e2e8f0; border: 1px solid #475569; padding: 9px 12px; border-radius: 8px; font-weight: 600; font-size: 13px; cursor: pointer; }
+  .map-controls { position: fixed; right: 14px; top: 50%; transform: translateY(-50%); z-index: 25; display: flex; flex-direction: column; gap: 8px; }
+  .ctrl-btn { width: 42px; height: 42px; border-radius: 10px; border: 1px solid #475569; background: rgba(15, 23, 42, 0.92); color: #f8fafc; font-size: 20px; font-weight: bold; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="header-panel">
+  <div class="brand-row"><span class="brand-title">NAV3 SAHA HARITASI & KKS</span><span class="count-badge" id="countBadge">Yukleniyor...</span></div>
+  <div class="search-box"><input type="text" id="kksInput" placeholder="KKS Kodu, Sistem veya Bina Ara..." autocomplete="off"><button id="clearBtn" onclick="clearSearch()">×</button></div>
+  <div id="dropdownList"></div>
+</div>
+<div class="map-controls">
+  <button class="ctrl-btn" onclick="zoomBy(1.35)">+</button>
+  <button class="ctrl-btn" onclick="zoomBy(0.74)">−</button>
+  <button class="ctrl-btn" style="font-size:15px;" onclick="fitMap()">⛶</button>
+</div>
+<div id="infoDrawer">
+  <div class="drawer-header"><div class="drawer-kks" id="dKks">-</div><button class="drawer-close" onclick="closeDrawer()">×</button></div>
+  <div class="drawer-desc" id="dDesc">-</div>
+  <div class="drawer-meta" id="dMeta">-</div>
+  <div class="action-row"><button class="btn-primary" onclick="focusSelected()">Konuma Odaklan</button><button class="btn-secondary" onclick="fitMap()">Genel Plan</button></div>
+</div>
+<canvas id="mapCanvas"></canvas>
+<script>
+if (window.Telegram && window.Telegram.WebApp) { window.Telegram.WebApp.ready(); window.Telegram.WebApp.expand(); }
+const canvas = document.getElementById('mapCanvas'), ctx = canvas.getContext('2d');
+let cw, ch;
+function resizeCanvas() { cw = canvas.width = window.innerWidth; ch = canvas.height = window.innerHeight; }
+window.addEventListener('resize', resizeCanvas); resizeCanvas();
+
+const mapImg = new Image(); mapImg.src = 'NAV3_HARITA_HAFIF.jpg'; mapImg.onload = () => fitMap();
+let database = [], selectedItem = null, view = { x: 0.5, y: 0.5, zoom: 0.35 }, drag = { active: false, startX: 0, startY: 0 }, pinchDist = 0;
+
+fetch('ekipmanlar.json').then(r => r.json()).then(data => {
+  database = data; document.getElementById('countBadge').innerText = database.length.toLocaleString() + ' KKS';
+}).catch(() => { document.getElementById('countBadge').innerText = 'Veri Hatasi'; });
+
+const kksInput = document.getElementById('kksInput'), dropdownList = document.getElementById('dropdownList'), clearBtn = document.getElementById('clearBtn');
+kksInput.addEventListener('input', () => {
+  const q = kksInput.value.trim().toUpperCase();
+  clearBtn.style.display = q.length > 0 ? 'block' : 'none';
+  if (q.length < 2) { dropdownList.style.display = 'none'; return; }
+  const results = database.filter(i => i.kks.includes(q) || (i.ad && i.ad.toUpperCase().includes(q)) || (i.desc && i.desc.toUpperCase().includes(q))).slice(0, 30);
+  dropdownList.innerHTML = results.length === 0 ? '<div class="item-row"><span class="item-sub">Kayit bulunamadi</span></div>' : results.map(r => `<div class="item-row" onclick='pickLocation(${JSON.stringify(r).replace(/'/g, "&apos;")})'><span class="item-code">${r.kks}</span><span class="item-sub">${r.ad} — ${r.desc}</span></div>`).join('');
+  dropdownList.style.display = 'block';
+});
+function clearSearch() { kksInput.value = ''; clearBtn.style.display = 'none'; dropdownList.style.display = 'none'; }
+function pickLocation(item) { selectedItem = item; dropdownList.style.display = 'none'; kksInput.value = item.kks; document.getElementById('dKks').innerText = item.kks; document.getElementById('dDesc').innerText = item.ad; document.getElementById('dMeta').innerText = item.desc; document.getElementById('infoDrawer').style.display = 'block'; focusSelected(); }
+function closeDrawer() { document.getElementById('infoDrawer').style.display = 'none'; selectedItem = null; }
+function focusSelected() { if (!selectedItem) return; view.x = selectedItem.x; view.y = selectedItem.y; view.zoom = Math.max(view.zoom, 1.35); }
+function fitMap() { if (!mapImg.width) return; view.x = 0.5; view.y = 0.5; view.zoom = Math.min(cw / mapImg.width, ch / mapImg.height) * 0.92; }
+function zoomBy(f) { view.zoom = Math.max(0.15, Math.min(5.0, view.zoom * f)); }
+
+canvas.addEventListener('mousedown', e => { drag.active = true; drag.startX = e.clientX; drag.startY = e.clientY; });
+window.addEventListener('mouseup', () => drag.active = false);
+window.addEventListener('mousemove', e => { if (!drag.active || !mapImg.width) return; view.x -= (e.clientX - drag.startX) / (mapImg.width * view.zoom); view.y -= (e.clientY - drag.startY) / (mapImg.height * view.zoom); drag.startX = e.clientX; drag.startY = e.clientY; });
+canvas.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.18 : 0.84); }, { passive: false });
+canvas.addEventListener('touchstart', e => { if (e.touches.length === 1) { drag.active = true; drag.startX = e.touches[0].clientX; drag.startY = e.touches[0].clientY; } else if (e.touches.length === 2) { drag.active = false; pinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); } });
+canvas.addEventListener('touchmove', e => { e.preventDefault(); if (e.touches.length === 1 && drag.active && mapImg.width) { view.x -= (e.touches[0].clientX - drag.startX) / (mapImg.width * view.zoom); view.y -= (e.touches[0].clientY - drag.startY) / (mapImg.height * view.zoom); drag.startX = e.touches[0].clientX; drag.startY = e.touches[0].clientY; } else if (e.touches.length === 2) { const nd = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); if (pinchDist > 0) zoomBy(nd / pinchDist); pinchDist = nd; } }, { passive: false });
+canvas.addEventListener('touchend', () => { drag.active = false; pinchDist = 0; });
+
+function render() {
+  ctx.fillStyle = '#0b1120'; ctx.fillRect(0, 0, cw, ch);
+  if (mapImg.complete && mapImg.width > 0) {
+    const mw = mapImg.width * view.zoom, mh = mapImg.height * view.zoom, ox = cw / 2 - view.x * mw, oy = ch / 2 - view.y * mh;
+    ctx.drawImage(mapImg, ox, oy, mw, mh);
+    if (selectedItem) {
+      const tx = ox + selectedItem.x * mw, ty = oy + selectedItem.y * mh, pulse = 16 + Math.sin(Date.now() / 180) * 6;
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.5)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(tx, ty, pulse + 10, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(tx, ty, pulse, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(tx, ty, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+    }
+  }
+  requestAnimationFrame(render);
+}
+render();
+</script>
+</body>
+</html>
